@@ -1,0 +1,100 @@
+# Pendeteksi Kepenuhan Tangki Air (HC-SR04 + Buzzer + Web Serial HTML)
+
+Sistem monitoring ketinggian dan kepenuhan air menggunakan mikrokontroler **Arduino**, sensor ultrasonik **HC-SR04**, **buzzer** sebagai alarm saat permukaan air mendekati sensor, serta tampilan antarmuka **HTML** melalui **Web Serial API** (9600 baud).
+
+## Demo Video
+> Tarik (*drag & drop*) file video `.mp4` hasil proyek ke editor saat mengedit `README.md` di GitHub agar link video muncul otomatis di sini.
+
+## Komponen & Pinout
+* **Arduino** (Uno / Nano)
+* **Sensor Ultrasonik HC-SR04**:
+  * `TRIG` -> Pin `10`
+  * `ECHO` -> Pin `2`
+  * `VCC` -> `5V`, `GND` -> `GND`
+* **Buzzer**:
+  * Pin sinyal (`S`) -> Pin `9`
+  * `GND` -> `GND`
+
+## Penjelasan Cara Kerja Step-by-Step
+1. **Pembacaan Jarak Ultrasonik (`bacaJarakCm()`)**:
+   * Pin `TRIG` diberi pulsa `HIGH` selama `10 µs` untuk memancarkan gelombang ultrasonik.
+   * `pulseIn(ECHO, HIGH, 30000)` mengukur waktu tempuh pantulan gelombang dalam mikrodetik (`durasi`), lengkap dengan batas *timeout* agar tidak *hang* jika pantulan tidak terbaca.
+   * Jarak dihitung dengan rumus:
+     $$\text{jarak (cm)} = \frac{\text{durasi} \times 0{,}0343}{2}$$
+     (dibagi 2 karena gelombang menempuh jarak pergi dan pulang).
+2. **Perhitungan Ketinggian & Persentase Air**:
+   * `tinggiAir = tinggiEmber - jarak` (dibatasi agar tidak kurang dari `0` dan tidak melebihi `tinggiEmber`).
+   * `persen = (tinggiAir * 100) / tinggiEmber`.
+3. **Pengiriman Data Serial (`9600` baud)**:
+   * Setiap `300 ms` (menggunakan `millis()` agar tidak terganggu alarm), Arduino mengirim format `jarak,persen` lewat Serial Monitor / USB.
+4. **Logika Alarm Buzzer**:
+   * Buzzer **diam** pada kondisi normal.
+   * Buzzer **bunyi** hanya ketika permukaan air mendekati sensor (`jarak <= batasDekatCm`).
+5. **Monitoring Tampilan HTML**:
+   * File `index.html` dibuka di browser berbasis Chromium (Chrome/Edge).
+   * Klik **Hubungkan ke Arduino**, pilih port COM Arduino, lalu tampilan level air, jarak (`cm`), persentase (`%`), dan status kondisi akan terupdate otomatis.
+
+## Kode Arduino (`water_tank_monitor.ino`)
+
+```cpp
+#define TRIG 10
+#define ECHO 2
+#define BUZZER 9
+
+int tinggiEmber = 22;     // Jarak sensor ke dasar tangki kosong (cm)
+int batasDekatCm = 4;     // Buzzer bunyi jika jarak air ke sensor <= batasDekatCm
+unsigned long lastSerialTime = 0;
+
+void setup() {
+  pinMode(TRIG, OUTPUT);
+  pinMode(ECHO, INPUT);
+  pinMode(BUZZER, OUTPUT);
+  noTone(BUZZER);
+  Serial.begin(9600);
+}
+
+int bacaJarakCm() {
+  digitalWrite(TRIG, LOW);
+  delayMicroseconds(2);
+  digitalWrite(TRIG, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG, LOW);
+
+  long durasi = pulseIn(ECHO, HIGH, 30000);
+  if (durasi == 0) return -1;
+
+  return (int)(durasi * 0.0343 / 2.0);
+}
+
+void loop() {
+  int jarak = bacaJarakCm();
+
+  if (jarak > 0) {
+    int tinggiAir = tinggiEmber - jarak;
+    if (tinggiAir < 0) tinggiAir = 0;
+    if (tinggiAir > tinggiEmber) tinggiAir = tinggiEmber;
+
+    int persen = (tinggiAir * 100) / tinggiEmber;
+
+    if (millis() - lastSerialTime >= 300) {
+      lastSerialTime = millis();
+      Serial.print(jarak);
+      Serial.print(",");
+      Serial.println(persen);
+    }
+
+    if (jarak <= batasDekatCm) {
+      tone(BUZZER, 1200, 150);
+    } else {
+      noTone(BUZZER);
+    }
+  } else {
+    noTone(BUZZER);
+  }
+}
+```
+
+## Cara Menjalankan
+1. Upload kode ke Arduino menggunakan Arduino IDE, lalu **tutup Serial Monitor** agar port COM tidak terkunci.
+2. Buka `index.html` di Google Chrome atau Microsoft Edge.
+3. Klik **Hubungkan ke Arduino** dan pilih port COM yang sesuai.
