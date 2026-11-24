@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monitor Tangki Air (HC-SR04)</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      margin: 0;
+    }
+    .card {
+      background: #1e293b;
+      padding: 24px;
+      border-radius: 12px;
+      width: 360px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.35);
+    }
+    button {
+      width: 100%;
+      padding: 10px;
+      border: none;
+      border-radius: 8px;
+      background: #0284c7;
+      color: white;
+      font-weight: bold;
+      cursor: pointer;
+      margin-bottom: 16px;
+    }
+    button:hover { background: #0369a1; }
+    .tank-wrap {
+      width: 100%;
+      height: 180px;
+      border: 3px solid #94a3b8;
+      border-radius: 10px;
+      overflow: hidden;
+      position: relative;
+      background: #0f172a;
+      margin-bottom: 16px;
+    }
+    .water {
+      position: absolute;
+      bottom: 0;
+      width: 100%;
+      height: 0%;
+      background: #38bdf8;
+      transition: height 0.25s ease;
+    }
+    .stats p { margin: 6px 0; }
+    .alert { color: #f87171; font-weight: bold; }
+    .ok { color: #4ade80; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>Monitor Tangki Air</h2>
+    <button id="btnConnect">Hubungkan ke Arduino</button>
+
+    <div class="tank-wrap">
+      <div id="waterLevel" class="water"></div>
+    </div>
+
+    <div class="stats">
+      <p>Status: <span id="statusText">Terputus</span></p>
+      <p>Ketinggian Air: <strong id="persenText">0%</strong></p>
+      <p>Jarak Sensor ke Air: <strong id="jarakText">- cm</strong></p>
+      <p>Kondisi: <span id="kondisiText" class="ok">Normal</span></p>
+    </div>
+  </div>
+
+  <script>
+    const btnConnect = document.getElementById("btnConnect");
+    const statusText = document.getElementById("statusText");
+    const persenText = document.getElementById("persenText");
+    const jarakText = document.getElementById("jarakText");
+    const kondisiText = document.getElementById("kondisiText");
+    const waterLevel = document.getElementById("waterLevel");
+
+    let port;
+    let reader;
+
+    btnConnect.addEventListener("click", async () => {
+      if (!("serial" in navigator)) {
+        alert("Browser ini tidak mendukung Web Serial API. Gunakan Google Chrome atau Microsoft Edge di komputer.");
+        return;
+      }
+
+      try {
+        port = await navigator.serial.requestPort();
+        await port.open({ baudRate: 9600 });
+        statusText.textContent = "Terhubung";
+
+        const textDecoder = new TextDecoderStream();
+        const readableStreamClosed = port.readable.pipeTo(textDecoder.writable);
+        const inputStream = textDecoder.readable;
+        reader = inputStream.getReader();
+
+        let buffer = "";
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (value) {
+            buffer += value;
+            const lines = buffer.split("\n");
+            buffer = lines.pop();
+
+            for (const line of lines) {
+              const clean = line.trim();
+              if (!clean.includes(",")) continue;
+
+              const parts = clean.split(",");
+              const jarak = parseInt(parts[0], 10);
+              const persen = parseInt(parts[1], 10);
+
+              if (!Number.isNaN(jarak) && !Number.isNaN(persen)) {
+                updateUI(jarak, persen);
+              }
+            }
+          }
+        }
+      } catch (err) {
+        console.error(err);
+        statusText.textContent = "Gagal / Dibatalkan";
+      }
+    });
+
+    function updateUI(jarak, persen) {
+      const clamped = Math.max(0, Math.min(100, persen));
+      jarakText.textContent = `${jarak} cm`;
+      persenText.textContent = `${clamped}%`;
+      waterLevel.style.height = `${clamped}%`;
+
+      if (clamped >= 80) {
+        kondisiText.textContent = "AIR PENUH (ALARM!)";
+        kondisiText.className = "alert";
+        waterLevel.style.background = "#ef4444";
+      } else if (clamped < 15) {
+        kondisiText.textContent = "AIR HAMPIR HABIS";
+        kondisiText.className = "alert";
+        waterLevel.style.background = "#f59e0b";
+      } else {
+        kondisiText.textContent = "Normal";
+        kondisiText.className = "ok";
+        waterLevel.style.background = "#38bdf8";
+      }
+    }
+  </script>
+</body>
+</html>
